@@ -1,0 +1,39 @@
+# macOS system files
+.DS_Store
+
+# Node.js dependencies
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Next.js build output
+.next/
+out/
+dist/
+
+# Build cache & tooling
+.cache/
+.turbo/
+.vercel/
+.pnp.*
+.vscode/
+.idea/
+
+# Environment variables
+.env
+.env.*
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Logs
+*.log
+*.tmp
+
+# Lockfiles (keep only one depending on package manager)
+package-lock.json
+# yarn.lock
+# pnpm-lock.yaml
