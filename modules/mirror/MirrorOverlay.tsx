@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import useCameraFeed from "./hooks/useCameraFeed";
 
 type Props = {
-  width?: number;   // initial canvas width, will auto-resize to fit
-  height?: number;  // initial canvas height, will auto-resize to fit
+  width?: number;   // initial desired width (we'll auto-fit)
+  height?: number;  // initial desired height
 };
 
 export default function MirrorOverlay({ width = 960, height = 540 }: Props) {
@@ -16,7 +16,7 @@ export default function MirrorOverlay({ width = 960, height = 540 }: Props) {
 
   useEffect(() => setMounted(true), []);
 
-  // start/stop camera once mounted
+  // Start/stop camera once mounted
   useEffect(() => {
     if (!mounted) return;
     start({
@@ -30,25 +30,19 @@ export default function MirrorOverlay({ width = 960, height = 540 }: Props) {
     return () => stop();
   }, [mounted, start, stop, width, height]);
 
-  // draw loop
+  // Draw loop with strict null guards (TS-friendly for Vercel)
   useEffect(() => {
-    const canvas = canvasRef.current;
-    const video = videoRef.current;
-    if (!canvas || !video) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
     let rafId = 0;
 
     function resizeCanvasToContainer() {
-      // Match canvas CSS size to its container (card)
+      const canvas = canvasRef.current;
+      if (!canvas) return;
       const parent = canvas.parentElement;
       if (!parent) return;
 
       const rect = parent.getBoundingClientRect();
       const dpr = window.devicePixelRatio || 1;
 
-      // set internal pixel size for sharpness on HiDPI
       const targetW = Math.max(1, Math.floor(rect.width * dpr));
       const targetH = Math.max(1, Math.floor(rect.height * dpr));
 
@@ -59,29 +53,42 @@ export default function MirrorOverlay({ width = 960, height = 540 }: Props) {
     }
 
     function draw() {
+      const canvas = canvasRef.current;
+      const video = videoRef.current;
+      if (!canvas || !video) {
+        rafId = requestAnimationFrame(draw);
+        return;
+      }
+
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        rafId = requestAnimationFrame(draw);
+        return;
+      }
+
       resizeCanvasToContainer();
 
       const vw = video.videoWidth || 0;
       const vh = video.videoHeight || 0;
 
       if (status === "active" && vw > 0 && vh > 0) {
-        // cover-fit scale
         const cw = canvas.width;
         const ch = canvas.height;
+
+        // cover-fit scale
         const scale = Math.max(cw / vw, ch / vh);
         const dw = vw * scale;
         const dh = vh * scale;
         const dx = (cw - dw) / 2;
         const dy = (ch - dh) / 2;
 
-        // mirror horizontally
+        // Draw mirrored
         ctx.save();
         ctx.scale(-1, 1);
-        // Because we flipped X, draw starting from negative X
         ctx.drawImage(video, -(dx + dw), dy, dw, dh);
         ctx.restore();
 
-        // overlay frame + crosshair (draw in device pixels)
+        // Overlay
         ctx.save();
         ctx.strokeStyle = "#1d9ed8";
         ctx.lineWidth = Math.max(2, Math.floor(Math.min(cw, ch) * 0.004));
@@ -94,7 +101,7 @@ export default function MirrorOverlay({ width = 960, height = 540 }: Props) {
         ctx.stroke();
         ctx.restore();
       } else {
-        // neutral background while waiting/not active
+        // Neutral background while waiting/not active
         ctx.fillStyle = "#f2f2f2";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
       }
@@ -117,9 +124,8 @@ export default function MirrorOverlay({ width = 960, height = 540 }: Props) {
       </div>
 
       <div className="relative w-full h-full rounded-xl overflow-hidden border bg-gray-100">
-        {/* keep the <video> only for the media stream; never render it */}
+        {/* kept only for getUserMedia stream binding; never displayed */}
         <video ref={videoRef} autoPlay playsInline muted style={{ display: "none" }} />
-        {/* Canvas auto-fits the container size via JS, CSS just stretches to the card */}
         <canvas ref={canvasRef} className="w-full h-full block" />
       </div>
     </div>
