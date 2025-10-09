@@ -35,7 +35,7 @@ export default function Page() {
 
           <div className="h-[62vh] rounded-xl grid place-items-center overflow-hidden relative">
             {/* Mirror canvas; keep your normal module */}
-            <MirrorOverlay width={960} height={540} />
+            <MirrorOverlay />
           </div>
         </div>
       </div>

@@ -1,46 +1,46 @@
 "use client";
-export type CaptureOptions = { filename?: string; watermark?: string };
-
 export default function useCapture() {
-  function downloadURI(uri: string, name: string) {
-    const a = document.createElement("a");
-    a.href = uri; a.download = name; document.body.appendChild(a);
-    a.click(); a.remove();
-  }
+  function capture({ filename = "madheads.png" } = {}) {
+    const mirror = document.getElementById("mirror-canvas") as HTMLCanvasElement | null;
+    if (!mirror) return;
 
-  function capture(opts: CaptureOptions = {}) {
-    const source = document.getElementById("mirror-canvas") as HTMLCanvasElement | null;
-    if (!source) throw new Error("Mirror canvas not found (add id='mirror-canvas' in MirrorOverlay.tsx)");
-    const overlayImg = document.getElementById("overlay-img") as HTMLImageElement | null;
-
-    const w = source.width, h = source.height;
-    const out = document.createElement("canvas"); out.width = w; out.height = h;
+    // clone current mirror frame
+    const out = document.createElement("canvas");
+    out.width = mirror.width;
+    out.height = mirror.height;
     const ctx = out.getContext("2d")!;
-    ctx.drawImage(source, 0, 0, w, h);
+    ctx.drawImage(mirror, 0, 0);
 
-    if (overlayImg && overlayImg.complete) {
-      const cRect = source.getBoundingClientRect();
-      const iRect = overlayImg.getBoundingClientRect();
-      const sx = w / cRect.width, sy = h / cRect.height;
-      const x = (iRect.left - cRect.left) * sx;
-      const y = (iRect.top - cRect.top) * sy;
-      const dw = iRect.width * sx, dh = iRect.height * sy;
-      ctx.drawImage(overlayImg, x, y, dw, dh);
+    // draw patch if available
+    const patchState = (window as any).__mhPatch;
+    if (patchState) {
+      const { src, x, y, scale, rotation, baseWidth, opacity } = patchState;
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        ctx.save();
+        ctx.globalAlpha = opacity ?? 1;
+        ctx.translate(x, y);
+        ctx.rotate(rotation);
+        ctx.scale(scale, scale);
+        ctx.drawImage(img, -baseWidth/2, -img.naturalHeight * (baseWidth/img.naturalWidth)/2,
+          baseWidth, img.naturalHeight * (baseWidth/img.naturalWidth));
+        ctx.restore();
+        download(out, filename);
+      };
+      img.src = src;
+      return;
     }
 
-    // watermark
-    const watermark = opts.watermark ?? "MadHeads • Be Happy!!";
-    ctx.save();
-    ctx.font = Math.round(h * 0.035) + "px Montserrat, Arial, sans-serif";
-    ctx.textAlign = "right"; ctx.textBaseline = "bottom";
-    ctx.fillStyle = "rgba(0,0,0,0.45)"; ctx.fillText(watermark, w - 22, h - 18);
-    ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.fillText(watermark, w - 20, h - 20);
-    ctx.restore();
+    // no patch
+    download(out, filename);
+  }
 
-    const uri = out.toDataURL("image/png");
-    const filename = opts.filename ?? ("madheads-" + new Date().toISOString().replace(/[:.]/g, "-") + ".png");
-    downloadURI(uri, filename);
-    return uri;
+  function download(canvas: HTMLCanvasElement, filename: string) {
+    const a = document.createElement("a");
+    a.href = canvas.toDataURL("image/png");
+    a.download = filename;
+    a.click();
   }
 
   return { capture };
