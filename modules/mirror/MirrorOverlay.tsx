@@ -10,7 +10,7 @@ type T = { x: number; y: number; scale: number; rotation: number };
 type Offset = { dx: number; dy: number; s: number; r: number } | null;
 
 export default function MirrorOverlay() {
-  // Layout sizing
+  // Layout sizing (16:9 responsive)
   const hostRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -24,9 +24,7 @@ export default function MirrorOverlay() {
   const [status, setStatus] = useState<"idle" | "active" | "waiting">("waiting");
   const [debug, setDebug] = useState(true);
   const debugRef = useRef(debug);
-  useEffect(() => {
-    debugRef.current = debug;
-  }, [debug]);
+  useEffect(() => { debugRef.current = debug; }, [debug]);
 
   const [opacity, setOpacity] = useState(0.95);
 
@@ -41,24 +39,19 @@ export default function MirrorOverlay() {
   // Face mesh
   const lmRef = useRef<FaceResult | null>(null);
   const { data } = useFaceMesh(videoEl);
-  useEffect(() => {
-    lmRef.current = data ?? null;
-  }, [data]);
+  useEffect(() => { lmRef.current = data ?? null; }, [data]);
 
   // Observe container width and keep 16:9
   useEffect(() => {
     const el = hostRef.current;
     if (!el) return;
     const ro = new ResizeObserver(() => {
-      const w = el.clientWidth;
+      const w = el.clientWidth || 960;
       const h = Math.round((w * 9) / 16);
       setCanvasW(w);
       setCanvasH(h);
       const c = canvasRef.current;
-      if (c) {
-        c.width = w;
-        c.height = h;
-      }
+      if (c) { c.width = w; c.height = h; }
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -323,6 +316,74 @@ export default function MirrorOverlay() {
     }
   }
 
+  // Compose (video + patch) and download
+  async function handleCapture() {
+    const canvas = canvasRef.current;
+    const video = videoRef.current;
+    if (!canvas || !video) return;
+
+    const { sx, sy, sw, sh } = cropRef.current;
+    const cw = canvas.width;
+    const ch = canvas.height;
+
+    // Compose into an offscreen canvas
+    const out = document.createElement("canvas");
+    out.width = cw;
+    out.height = ch;
+    const ctx = out.getContext("2d")!;
+
+    // 1) Draw mirrored video (matching on-screen draw)
+    ctx.save();
+    ctx.translate(cw, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, cw, ch);
+    ctx.restore();
+
+    // 2) Draw the patch if selected
+    if (patchSrc) {
+      const img = await new Promise<HTMLImageElement>((res, rej) => {
+        const i = new Image();
+        i.onload = () => res(i);
+        i.onerror = rej;
+        i.src = patchSrc;
+      });
+
+      const BASE_WIDTH = 400; // same as PatchRenderer baseWidth
+      const scaleFactor = (renderT.scale * BASE_WIDTH) / img.width;
+
+      ctx.save();
+      ctx.globalAlpha = opacity;
+      ctx.translate(renderT.x, renderT.y);
+      ctx.rotate(renderT.rotation);
+      ctx.scale(scaleFactor, scaleFactor);
+      ctx.drawImage(img, -img.width / 2, -img.height / 2);
+      ctx.restore();
+    }
+
+    // 3) Download PNG
+    const url = out.toDataURL("image/png");
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `madheads-capture-${Date.now()}.png`;
+    a.click();
+  }
+
+  // Expose capture for Quick Actions (left sidebar)
+  useEffect(() => {
+    // window.__mh.capture() will always run the current capture with latest state
+    (window as any).__mh = (window as any).__mh || {};
+    (window as any).__mh.capture = () => handleCapture();
+
+    // Also support a DOM event in case the button dispatches it
+    const onCaptureEvent = () => handleCapture();
+    window.addEventListener("mh:capture", onCaptureEvent as EventListener);
+
+    return () => {
+      if ((window as any).__mh) delete (window as any).__mh.capture;
+      window.removeEventListener("mh:capture", onCaptureEvent as EventListener);
+    };
+  }, []);
+
   return (
     <div className="w-full" ref={hostRef}>
       {/* Controls */}
@@ -365,7 +426,7 @@ export default function MirrorOverlay() {
             className="text-xs border rounded px-2 py-1"
             onClick={() => setEditing((s) => !s)}
             disabled={!patchSrc}
-            title="Toggle manual adjust (drag, wheel scale, Shift+wheel rotate)"
+            title="Toggle manual adjust (drag, wheel = scale, Shift+wheel = rotate)"
           >
             {editing ? "Stop Adjust" : "Adjust"}
           </button>
@@ -376,6 +437,14 @@ export default function MirrorOverlay() {
 
           <button className="text-xs border rounded px-2 py-1" onClick={removePatch} disabled={!patchSrc}>
             Remove
+          </button>
+
+          <button
+            className="text-xs border rounded px-2 py-1"
+            onClick={handleCapture}
+            title="Save current frame with patch"
+          >
+            Capture Photo
           </button>
         </div>
       </div>
@@ -393,13 +462,12 @@ export default function MirrorOverlay() {
       />
 
       {/* Canvas */}
-      <div className="relative" style={{ width: "100%", height: canvasH }}>
+      <div className="relative" style={{ width: "100%", height: `${canvasH}px` }}>
         <canvas
           ref={canvasRef}
           width={canvasW}
           height={canvasH}
-          className="block w-full h-full"
-          style={{ display: "block" }}
+          className="absolute inset-0 w-full h-full z-0 pointer-events-none"
         />
 
         {/* Patch (center-anchored, follows head via offset) */}
